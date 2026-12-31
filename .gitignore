@@ -176,3 +176,7 @@ odoo/odoo.conf
 odoo/backups/
 odoo/data/
 *.xlsx
+
+# Cloudflare (wrangler): estado y secretos locales
+.wrangler/
+.dev.vars*

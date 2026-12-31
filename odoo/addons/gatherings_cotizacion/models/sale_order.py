@@ -1,6 +1,6 @@
 import logging
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from markupsafe import Markup, escape
 
@@ -13,6 +13,8 @@ _logger = logging.getLogger(__name__)
 MAX_LINEAS = 20
 MAX_CANTIDAD = 999
 MAX_TEXTO = 1000
+ATRASO_MIN = 10   # minutos: un pedido que llega más tarde que esto estuvo esperando a que Odoo volviera
+SIN_AVISO = "Odoo no pudo avisar por correo de esta revisión."
 
 
 class SaleOrder(models.Model):
@@ -23,6 +25,10 @@ class SaleOrder(models.Model):
     gt_fecha_entrega = fields.Date("Fecha del evento o entrega", copy=False)
     gt_horario = fields.Char("Horario de entrega", copy=False)
     gt_direccion = fields.Text("Zona y dirección", copy=False)
+    gt_web_ref = fields.Char("Referencia del pedido web", readonly=True, copy=False,
+                             help="Identifica el pedido en el sitio: si el sitio lo reintenta, Odoo devuelve esta misma cotización.")
+
+    _sql_constraints = [("gt_web_ref_unico", "unique(gt_web_ref)", "Ese pedido del sitio web ya tiene cotización.")]
 
     # ---- validación -----------------------------------------------------------------------------------------------
 
@@ -46,7 +52,8 @@ class SaleOrder(models.Model):
                 fecha = date.fromisoformat(texto("fecha", 10))
             except ValueError:
                 return None, "Revisa la fecha del evento o entrega."
-            if fecha < fields.Date.context_today(self):
+            # Si el pedido esperó a que Odoo volviera, el cliente sí pidió a tiempo: entra a revisión en vez de perderse.
+            if fecha < fields.Date.context_today(self) and not self._gt_horas_de_espera(payload):
                 return None, "La fecha del evento o entrega ya pasó."
         horario = texto("horario", 40)
         if horario and horario not in catalogo.HORARIOS:
@@ -84,14 +91,41 @@ class SaleOrder(models.Model):
                 motivos.append(f"«{prod.name}»: {qty} {unidad}, menos del mínimo de {prod.gt_min_qty}.")
         return motivos
 
+    @api.model
+    def _gt_horas_de_espera(self, payload):
+        """Horas que el pedido esperó en el sitio porque Odoo no respondía (0 si llegó directo). El sitio manda «recibido» solo al reintentar."""
+        try:
+            recibido = datetime.fromisoformat(str(payload.get("recibido") or "").replace("Z", "+00:00"))
+            espera = datetime.now(timezone.utc) - recibido
+        except (TypeError, ValueError):
+            return 0
+        return espera.total_seconds() / 3600 if espera > timedelta(minutes=ATRASO_MIN) else 0
+
+    @api.model
+    def _gt_motivo_atraso(self, datos, horas):
+        """Un pedido que esperó y se entrega mañana o antes no se cotiza solo: ya no hay margen para el anticipo ni para producir."""
+        if not horas or not datos["fecha"] or datos["fecha"] > fields.Date.context_today(self) + timedelta(days=1):
+            return None
+        return (f"El pedido esperó {max(1, round(horas))} h porque Odoo no respondía y la entrega es el {datos['fecha'].strftime('%d/%m/%Y')}: "
+                "contacta al cliente antes de cotizar.")
+
     # ---- punto de entrada para el sitio ----------------------------------------------------------------------------
 
     @api.model
     def gt_web_quote(self, payload):
         """Crea la cotización de un pedido del sitio. Lo llama la función de Cloudflare por JSON-RPC.
 
-        Devuelve {"ok": True, "cotizacion", "estado": "enviada"|"revision", "total"} o {"ok": False, "error"} si el pedido
-        es inválido (el mensaje es apto para mostrarlo al cliente)."""
+        Devuelve {"ok": True, "cotizacion", "estado": "enviada"|"revision", "total", "sin_aviso"} o {"ok": False, "error"} si el
+        pedido es inválido (el mensaje es apto para mostrarlo al cliente).
+
+        El sitio reintenta con la misma «ref» los pedidos que no pudo confirmar (Odoo caído o respuesta perdida): si ya existe la
+        cotización, se devuelve esa, sin crear otra ni repetir correos. Dos intentos a la vez chocan en la restricción única de
+        gt_web_ref al crear, antes de enviar nada."""
+        ref = str(payload.get("ref") or "").strip()[:64] if isinstance(payload, dict) else ""
+        previa = ref and self.search([("gt_web_ref", "=", ref)], limit=1)
+        if previa:
+            return previa._gt_respuesta()
+
         datos, error = self._gt_limpiar(payload)
         if error:
             return {"ok": False, "error": error}
@@ -107,6 +141,10 @@ class SaleOrder(models.Model):
         motivos = self._gt_motivos_revision(datos["lineas"])
         if saturado:
             motivos.append("Muchas solicitudes seguidas del sitio web: no se envió nada al cliente, revisa que sea legítima.")
+        atraso = self._gt_motivo_atraso(datos, self._gt_horas_de_espera(payload))
+        if atraso:
+            motivos.append(atraso)
+        vencida = bool(datos["fecha"]) and datos["fecha"] < fields.Date.context_today(self)
         lineas = [(0, 0, {"product_id": prod.product_variant_id.id, "product_uom_qty": qty}) for prod, qty in datos["lineas"]]
         lineas.append((0, 0, {"display_type": "line_note", "name": catalogo.ENVIO_NOTA}))
         # mail_create_nosubscribe: el usuario técnico del sitio no tiene correo; como seguidor, cada mensaje del chatter
@@ -116,6 +154,7 @@ class SaleOrder(models.Model):
             "origin": "Sitio web",
             "validity_date": fields.Date.context_today(self) + timedelta(days=catalogo.VALIDEZ_DIAS),
             "gt_web": True,
+            "gt_web_ref": ref or False,
             "gt_fecha_entrega": datos["fecha"],
             "gt_horario": datos["horario"],
             "gt_direccion": datos["direccion"],
@@ -124,15 +163,13 @@ class SaleOrder(models.Model):
         orden._gt_nota(self._gt_detalle_html(datos))
         self._gt_lead(orden, datos)
 
-        estado = "revision"
-        if saturado:
+        if saturado or vencida:
             pass   # sin correos automáticos hasta que una persona la revise
         elif not motivos:
             try:
                 with self.env.cr.savepoint():
                     orden._gt_enviar("gatherings_cotizacion.mail_template_cotizacion", con_copia=True)
                 orden.state = "sent"
-                estado = "enviada"
             except Exception:  # el pedido no se pierde: queda en borrador para que Andrea lo envíe
                 _logger.exception("No se pudo enviar la cotización %s", orden.name)
                 motivos.append("No se pudo enviar el correo automático: envíala desde Odoo.")
@@ -142,10 +179,17 @@ class SaleOrder(models.Model):
                     orden._gt_enviar("gatherings_cotizacion.mail_template_recibida")
             except Exception:
                 _logger.exception("No se pudo enviar el acuse de la cotización %s", orden.name)
-        if estado == "revision":
+        if orden.state == "draft":
             orden.gt_revision = "\n".join(motivos)
-            orden._gt_avisar_revision()
-        return {"ok": True, "cotizacion": orden.name, "estado": estado, "total": orden.amount_total}
+            if not orden._gt_avisar_revision():
+                orden.gt_revision += "\n" + SIN_AVISO
+        return orden._gt_respuesta()
+
+    def _gt_respuesta(self):
+        """«sin_aviso»: la cotización espera revisión y el equipo no lo sabe (falló el correo de Odoo). El sitio avisa por su cuenta."""
+        self.ensure_one()
+        return {"ok": True, "cotizacion": self.name, "estado": "revision" if self.state == "draft" else "enviada", "total": self.amount_total,
+                "sin_aviso": self.state == "draft" and SIN_AVISO in (self.gt_revision or "")}
 
     # ---- piezas ---------------------------------------------------------------------------------------------------
 
@@ -206,7 +250,8 @@ class SaleOrder(models.Model):
 
     def _gt_avisar_revision(self):
         """Actividad para el responsable y correo a la dirección de la compañía: la cotización espera revisión.
-        Los avisos nunca deben tumbar la solicitud (la cotización ya existe): cada uno falla por separado y queda en el log."""
+        Los avisos nunca deben tumbar la solicitud (la cotización ya existe): cada uno falla por separado y queda en el log.
+        Devuelve si el correo salió."""
         self.ensure_one()
         usuario = self.env.ref("base.user_admin", raise_if_not_found=False)
         if usuario:
@@ -225,9 +270,12 @@ class SaleOrder(models.Model):
                 with self.env.cr.savepoint():
                     cuerpo = Markup("<p>Hay una cotización del sitio web por revisar: <b>{}</b> ({}).</p><p>{}</p><p><a href=\"{}\">Abrir en Odoo</a></p>").format(
                         self.name, self.partner_id.name, (self.gt_revision or "").replace("\n", " "), self._gt_url())
-                    self.env["mail.mail"].sudo().create({
+                    correo = self.env["mail.mail"].sudo().create({
                         "subject": f"Cotización web por revisar: {self.name}", "body_html": cuerpo, "email_to": destino,
-                        "email_from": destino, "auto_delete": True,
-                    }).send(raise_exception=False)
+                        "email_from": destino,   # sin auto_delete: Odoo borraría también el que no salió por una dirección inválida
+                    })
+                    correo.send(raise_exception=False)
+                    return correo.state == "sent"
             except Exception:
                 _logger.exception("No se pudo avisar por correo de la revisión de %s", self.name)
+        return False

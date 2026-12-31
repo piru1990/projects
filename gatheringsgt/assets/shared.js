@@ -233,14 +233,16 @@ async function quote(f, L){
     const r = await fetch(API_COTIZAR, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
     const j = await r.json().catch(() => ({}));
     if (j.ok){
-      say(j.estado === "enviada"
+      if (j.estado === "pendiente") say(`¡Recibimos tu pedido! Te enviaremos la cotización a ${correo} en cuanto esté lista. ¿La necesitas pronto?`, "", wa(waText(f, L)));
+      else say(j.estado === "enviada"
         ? `¡Listo! Te enviamos la cotización a ${correo}. Si no la ves, revisa tu carpeta de spam o promociones.`
         : `Recibimos tu solicitud.${rv.length ? ` ${revList(rv)} ${rv.length > 1 ? "requieren" : "requiere"} revisión: ` : " "}Te enviaremos la cotización completa a ${correo} en breve.`, "");
       Object.keys(cart).forEach(k => delete cart[k]); store.set(CART_KEY, cart); render();
     } else if (j.fallback || !r.ok && !j.error) alWa();
     else say(j.error || "Revisa los datos de tu pedido.", "err");
-  } catch (e) { alWa(); }
-  finally {
+  } catch (e) {   // se cortó la conexión: el pedido pudo haber llegado
+    say("Se cortó la conexión y no sabemos si tu pedido llegó. Revisa tu correo en unos minutos antes de enviarlo otra vez. ¿Te urge?", "err", wa(waText(f, L)));
+  } finally {
     btns.forEach(b => { b.disabled = false; });
     tsToken = ""; if (tsWidget !== null && window.turnstile) window.turnstile.reset(tsWidget);
   }

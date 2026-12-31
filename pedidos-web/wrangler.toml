@@ -1,0 +1,25 @@
+# Worker «gatherings-pedidos»: reintenta y avisa de los pedidos del sitio que Odoo no pudo recibir. Ver README.md.
+name = "gatherings-pedidos"
+main = "src/index.js"
+compatibility_date = "2026-10-13"
+workers_dev = false      # solo corre por cron: sin URL pública
+preview_urls = false
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+SITIO_URL = "https://www.gatheringsgt.com"
+REMITENTE = "pedidos@avisos.gatheringsgt.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gatherings-pedidos"
+database_id = "b96bf610-0cf4-4f9e-bb56-10dc3eec6bdb"
+
+[[send_email]]
+name = "CORREO"
+allowed_sender_addresses = ["pedidos@avisos.gatheringsgt.com"]
+
+[observability]
+enabled = true

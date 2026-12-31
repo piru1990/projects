@@ -14,7 +14,7 @@ Formulario (index.html / m/index.html)
                        queda en borrador, el cliente recibe un acuse y Andrea una actividad + correo para revisarla
 ```
 
-Si Odoo no responde, el sitio muestra un enlace a WhatsApp con el pedido (el cliente nunca se queda sin respuesta).
+Si Odoo no responde, el sitio guarda el pedido y lo reintenta con la misma referencia (`gt_web_ref`, única): nunca se crean dos cotizaciones del mismo pedido. Un pedido que esperó y se entrega mañana o antes queda en borrador para que alguien contacte al cliente. Si el correo de Odoo no funciona, la respuesta lleva `sin_aviso` y el sitio avisa por su cuenta. Ver `pedidos-web/README.md`.
 
 ## Qué instala
 - Campos en producto: `gt_web_id` (id en el sitio), `gt_min_qty`, `gt_unit_label`, `gt_quote_mode` («Precio fijo» o «Requiere revisión»), y en la cotización los datos de entrega.
@@ -35,7 +35,7 @@ Si Odoo no responde, el sitio muestra un enlace a WhatsApp con el pedido (el cli
 - **Pages** (proyecto gatheringsgt → Settings → Variables and Secrets, Production): `ODOO_URL=https://erp.gatheringsgt.com`, `ODOO_DB=gatherings`, `ODOO_USER=web-cotizaciones`, y secretos `ODOO_API_KEY`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`. Opcional pero recomendado: Turnstile (`TURNSTILE_SECRET` como secreto y la clave pública en `TURNSTILE_KEY` de `assets/shared.js`).
 
 ## Pruebas
-- `python3 -m pytest odoo/tests` y `node --test tests/site/cotizar.test.mjs` (no necesitan Odoo).
+- `python3 -m pytest odoo/tests` y `node --test tests/site/*.test.mjs` (no necesitan Odoo).
 - Addon (necesita un Odoo 18 con `sale_management` y `crm`): `odoo -d PRUEBA -i gatherings_cotizacion --test-tags /gatherings_cotizacion --stop-after-init`.
 
 ## Operación
