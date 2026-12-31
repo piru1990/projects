@@ -29,8 +29,11 @@ services:
     # --db-filter y --no-database-list: una sola base («gatherings») y sin selector de bases.
     # La contraseña maestra (admin_passwd) no tiene flag en Odoo 18: va en odoo.conf, que
     # scripts/gen-conf.sh genera desde .env (ignorado por git) y se monta aquí.
+    # -d: carga la base al arrancar. Sin esto, después de cada arranque o recarga interna las tareas
+    # programadas (correo entrante incluido) no corren hasta que alguien abre la web. Ojo: si la base no
+    # existe, Odoo la crea vacía; por eso init-db.sh o la restauración van ANTES de levantar este servicio.
     command: >
-      odoo --proxy-mode --db-filter=^${ODOO_DB:-gatherings}$$ --no-database-list
+      odoo -d ${ODOO_DB:-gatherings} --proxy-mode --db-filter=^${ODOO_DB:-gatherings}$$ --no-database-list
     ports:
       - "127.0.0.1:8069:8069"   # solo local; el acceso externo va por el túnel
     volumes:

@@ -1,7 +1,11 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from psycopg2 import IntegrityError
 
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import mute_logger
 
 from .. import catalogo
 
@@ -207,3 +211,82 @@ class TestWebQuote(TransactionCase):
             lead = self.env["crm.lead"].search([("name", "ilike", orden.name)])
             self.assertNotIn(usuario.partner_id, lead.message_partner_ids)
         self.assertNotIn(usuario.partner_id, orden.partner_id.message_partner_ids)
+
+    # ---- pedidos que el sitio reintenta porque Odoo no respondía -------------------------------------------------------
+
+    def _hace(self, **tiempo):
+        """El momento en que el sitio recibió el pedido, como lo manda el Worker (toISOString)."""
+        return (datetime.now(timezone.utc) - timedelta(**tiempo)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    def _dentro_de(self, dias):
+        return (fields.Date.today() + timedelta(days=dias)).isoformat()
+
+    def _orden(self, r):
+        return self.Order.search([("name", "=", r["cotizacion"])])
+
+    def test_reintento_con_la_misma_referencia_no_duplica_ni_repite_correos(self):
+        sitio = self.Order.with_user(self._usuario_tecnico())
+        for items, estado in (([{"id": "cozy", "qty": 1}], "enviada"), ([{"id": "tailored", "qty": 1}], "revision")):
+            pedido = self.pedido(items, ref=f"ref-{estado}")
+            r = sitio.gt_web_quote(pedido)
+            self.assertEqual(r["estado"], estado)
+            antes = self.Order.search_count([])
+            self.assertEqual(sitio.gt_web_quote({**pedido, "recibido": self._hace(hours=2)}), r)
+            self.assertEqual(self.Order.search_count([]), antes)
+            self.assertEqual(len(self.mensajes(self._orden(r))), 1)
+
+    def test_la_base_impide_dos_cotizaciones_con_la_misma_referencia(self):
+        """Dos intentos a la vez no se ven entre sí: el segundo choca al crear, antes de enviar correos."""
+        orden = self._orden(self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], ref="ref-1")))
+        with self.assertRaises(IntegrityError), mute_logger("odoo.sql_db"), self.env.cr.savepoint():
+            self.Order.create({"partner_id": orden.partner_id.id, "gt_web_ref": "ref-1"})
+        self.assertFalse(orden.copy().gt_web_ref)   # duplicar una cotización en Odoo sigue funcionando
+
+    def test_dice_si_el_equipo_no_se_entero_de_una_revision(self):
+        """Con el correo de Odoo caído nadie sabría que hay una cotización esperando: el sitio avisa por su cuenta."""
+        r = self.Order.gt_web_quote(self.pedido([{"id": "tailored", "qty": 1}]))
+        self.assertEqual((r["estado"], r["sin_aviso"]), ("revision", False))
+        self.assertFalse(self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}]))["sin_aviso"])
+        caido = patch.object(type(self.env["ir.mail_server"]), "connect", side_effect=OSError("servidor de correo caído"))
+        for web_id in ("cozy", "tailored"):
+            pedido = self.pedido([{"id": web_id, "qty": 1}], ref=f"ref-{web_id}")
+            with caido, mute_logger("odoo.addons.gatherings_cotizacion.models.sale_order", "odoo.addons.mail.models.mail_mail"):
+                r = self.Order.gt_web_quote(pedido)
+            self.assertEqual((r["ok"], r["estado"], r["sin_aviso"]), (True, "revision", True))
+            self.assertEqual(self.Order.gt_web_quote(pedido), r)   # el reintento también lo dice
+            orden = self._orden(r)
+            orden.state = "sent"                                   # hasta que alguien la envía desde Odoo
+            self.assertFalse(self.Order.gt_web_quote(pedido)["sin_aviso"])
+        self.env.company.email = "hola"                            # mal escrito en Ajustes: Odoo descarta el aviso sin fallar
+        with mute_logger("odoo.addons.gatherings_cotizacion.models.sale_order", "odoo.addons.mail.models.mail_mail"):
+            self.assertTrue(self.Order.gt_web_quote(self.pedido([{"id": "tailored", "qty": 1}]))["sin_aviso"])
+
+    def test_pedido_que_espero_con_tiempo_se_cotiza_solo(self):
+        r = self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], ref="ref-1", recibido=self._hace(hours=5)))
+        self.assertEqual(r["estado"], "enviada")
+        self.assertFalse(self._orden(r).gt_revision)
+
+    def test_pedido_que_espero_y_se_entrega_ya_lo_ve_una_persona(self):
+        r = self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], fecha=self._dentro_de(1), recibido=self._hace(hours=5)))
+        self.assertEqual(r["estado"], "revision")
+        orden = self._orden(r)
+        self.assertIn("esperó 5 h", orden.gt_revision)
+        self.assertIn("Pedido recibido", self.mensajes(orden).body)
+        # sin espera, el mismo pedido se cotiza solo como siempre
+        r = self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], fecha=self._dentro_de(1)))
+        self.assertEqual(r["estado"], "enviada")
+
+    def test_pedido_que_espero_hasta_que_paso_la_fecha_no_se_pierde(self):
+        r = self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], fecha=self._dentro_de(-1), recibido=self._hace(days=3)))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["estado"], "revision")
+        orden = self._orden(r)
+        self.assertIn("contacta al cliente", orden.gt_revision)
+        self.assertTrue(orden.activity_ids)
+        self.assertFalse(self.mensajes(orden))   # el cliente no recibe un «pedido recibido» de una entrega que ya pasó
+
+    def test_fecha_pasada_se_rechaza_si_el_pedido_no_espero(self):
+        for recibido in (None, "", "ayer", 5, self._hace(minutes=1), self._hace(hours=-5), "2020-01-01T00:00:00"):
+            r = self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], fecha=self._dentro_de(-1), recibido=recibido))
+            self.assertFalse(r["ok"], recibido)
+            self.assertIn("ya pasó", r["error"])
