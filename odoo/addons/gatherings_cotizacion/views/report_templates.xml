@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- PDF de cotización con la marca de Gatherings. Texto fijo en español: no depende del idioma de la base. -->
+    <!-- PDF de cotización con la marca de Gatherings. Texto fijo en español: no depende del idioma de la base ni del cliente.
+         El diseño de Odoo va en español, si está instalado, por el pie («Página 1 / 1»). El contenido va en en_US, que escribe los montos
+         como en Guatemala (Q 1,345.00); con el español de Odoo (es_419) saldría «Q 1.345,00». -->
     <template id="report_cotizacion_document">
-        <t t-call="web.external_layout">
+        <t t-call="web.external_layout" t-lang="([c for c, nombre in env['res.lang'].get_installed() if c.startswith('es')] + ['en_US'])[0]">
             <t t-set="address">
                 <strong t-out="doc.partner_id.name"/>
                 <div t-if="doc.partner_id.email" t-out="doc.partner_id.email"/>
@@ -42,7 +44,8 @@
                     <tbody>
                         <t t-foreach="doc.order_line" t-as="line">
                             <tr t-if="not line.display_type">
-                                <td><span t-field="line.product_id.name"/></td>
+                                <!-- lo que dice la línea, que se puede ampliar en Odoo debajo del producto, sin el código interno -->
+                                <td><t t-out="line.name.replace('[%s] ' % line.product_id.default_code, '', 1)" t-options="{'widget': 'text'}"/></td>
                                 <td class="text-end text-nowrap">
                                     <span t-field="line.product_uom_qty" t-options='{"widget": "integer"}'/>
                                     <span t-if="line.product_id.product_tmpl_id.gt_unit_label"> <t t-out="line.product_id.product_tmpl_id.gt_unit_label"/>s</span>
@@ -53,7 +56,7 @@
                                 </td>
                                 <td class="text-end text-nowrap"><span t-field="line.price_total"/></td>
                             </tr>
-                            <tr t-elif="line.display_type == 'line_note'" class="fst-italic">
+                            <tr t-else="" t-att-class="'fst-italic' if line.display_type == 'line_note' else 'fw-bold'">
                                 <td colspan="4"><span t-field="line.name"/></td>
                             </tr>
                         </t>
@@ -73,8 +76,8 @@
                     </div>
                 </div>
 
-                <div class="gt-terminos">
-                    <p t-if="doc.validity_date and doc.state in ['draft', 'sent']">
+                <div t-if="doc.state in ['draft', 'sent']" class="gt-terminos">
+                    <p t-if="doc.validity_date">
                         Esta cotización es válida hasta el <span t-field="doc.validity_date" t-options='{"format": "dd/MM/yyyy"}'/>. Los precios son finales.
                     </p>
                     <p style="white-space: pre-line;"><t t-out="doc.company_id.gt_pago_texto or 'Para confirmar tu pedido se requiere un anticipo del 50 %. Escríbenos y te indicamos cómo realizarlo.'"/></p>
@@ -86,7 +89,7 @@
     <template id="report_cotizacion">
         <t t-call="web.html_container">
             <t t-foreach="docs" t-as="doc">
-                <t t-call="gatherings_cotizacion.report_cotizacion_document" t-lang="doc.partner_id.lang"/>
+                <t t-call="gatherings_cotizacion.report_cotizacion_document" t-lang="'en_US'"/>
             </t>
         </t>
     </template>
@@ -97,7 +100,7 @@
         <field name="report_type">qweb-pdf</field>
         <field name="report_name">gatherings_cotizacion.report_cotizacion</field>
         <field name="report_file">gatherings_cotizacion.report_cotizacion</field>
-        <field name="print_report_name">'Cotizacion-%s' % (object.name or '').replace('/', '-')</field>
+        <field name="print_report_name">'%s-%s' % ('Cotizacion' if object.state in ('draft', 'sent') else 'Pedido', (object.name or '').replace('/', '-'))</field>
         <field name="binding_model_id" ref="sale.model_sale_order"/>
         <field name="binding_type">report</field>
     </record>
