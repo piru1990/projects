@@ -101,6 +101,55 @@ class TestWebQuote(TransactionCase):
         self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], nombre="Ana P.", correo="ANA@example.com"))
         self.assertEqual(self.env["res.partner"].search_count([("email_normalized", "=", "ana@example.com")]), 1)
 
+    def _pedido_de(self, ficha, **extra):
+        """Un pedido con el correo de una ficha que ya existe. Devuelve la cotización, la nota con los datos del pedido y la iniciativa."""
+        datos = {k: ficha[k] for k in ("name", "email", "phone", "mobile")}
+        orden = self._orden(self.Order.with_user(self._usuario_tecnico()).gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], **extra)))
+        self.assertEqual((orden.partner_id, {k: ficha[k] for k in datos}), (ficha, datos))   # la ficha queda igual
+        nota = orden.message_ids.filtered(lambda m: "Pedido recibido desde el sitio web" in m.body)
+        return orden, nota.body, self.env["crm.lead"].search([("name", "ilike", orden.name)]) if "crm.lead" in self.env else None
+
+    def test_el_pedido_no_cambia_la_ficha_del_cliente(self):
+        """El formulario es público: con solo saber el correo de un cliente no se le pueden cambiar los datos."""
+        ficha = self.env["res.partner"].create({"name": "Ana Pérez", "email": "ana@example.com, luis@example.com", "phone": "5555-1234"})
+        anterior = self.env["crm.lead"].create({"name": "Evento anterior", "partner_id": ficha.id}) if "crm.lead" in self.env else None
+        orden, nota, lead = self._pedido_de(ficha, nombre="Otra persona", telefono="4444-9876")
+        self.assertEqual(orden.gt_telefono, "4444-9876")
+        self.assertIn("4444-9876 (distinto al de su ficha: 5555-1234)", nota)
+        html = self.env["ir.actions.report"]._render_qweb_html("gatherings_cotizacion.report_cotizacion", orden.ids)[0].decode()
+        self.assertIn("4444-9876", html)   # el cliente ve en su PDF el número que escribió
+        self.assertNotIn("5555-1234", html)
+        if lead is not None:
+            self.assertEqual((lead.partner_id, lead.phone, anterior.phone), (ficha, "5555-1234", "5555-1234"))
+            self.assertIn("4444-9876 (distinto al de su ficha: 5555-1234)", lead.description)
+
+    def test_reconoce_los_telefonos_de_la_ficha_escritos_de_otra_forma(self):
+        ficha = self.env["res.partner"].create({"name": "Ana Pérez", "email": "ana@example.com", "phone": "2222-1234", "mobile": "5555-1234"})
+        for telefono, del_pedido in (("5555-1234", "5555-1234"), ("+502 5555 1234", "+502 5555 1234"), ("(502) 22221234", False), ("", False)):
+            orden, nota, _lead = self._pedido_de(ficha, telefono=telefono)
+            self.assertEqual(orden.gt_telefono, del_pedido)   # el PDF lleva el que escribió, o el de la ficha si es el mismo
+            self.assertIn(telefono or "Teléfono:</b> -", nota)
+            self.assertNotIn("ficha", nota)
+        self.assertIn("(distinto al de su ficha: 2222-1234 / 5555-1234)", self._pedido_de(ficha, telefono="4444-9876")[1])
+
+    def test_el_pedido_entra_aunque_la_ficha_sea_de_un_usuario_de_odoo(self):
+        """El equipo anota pedidos con su propio correo: escribir en esa ficha exige permisos que el usuario del sitio no tiene."""
+        usuario = self.env["res.users"].with_context(no_reset_password=True).create({"name": "Equipo", "login": "equipo", "email": "ana@example.com"})
+        orden, nota, _lead = self._pedido_de(usuario.partner_id, telefono="4444-9876")
+        self.assertEqual((orden.state, orden.gt_telefono), ("sent", "4444-9876"))
+        self.assertIn("4444-9876 (su ficha no tiene teléfono)", nota)
+
+    def test_cliente_nuevo_queda_con_su_telefono(self):
+        orden = self._orden(self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], telefono="4444-9876")))
+        self.assertEqual((orden.partner_id.phone, orden.gt_telefono), ("4444-9876", False))
+        if "crm.lead" in self.env:
+            lead = self.env["crm.lead"].search([("name", "ilike", orden.name)])
+            self.assertEqual((lead.phone, lead.email_from), ("4444-9876", "ana@example.com"))
+        orden.partner_id.phone = "4444-9867"   # lo escribió mal y el equipo lo corrige en el contacto: el pedido lo sigue
+        html = self.env["ir.actions.report"]._render_qweb_html("gatherings_cotizacion.report_cotizacion", orden.ids)[0].decode()
+        self.assertIn("4444-9867", html)
+        self.assertNotIn("4444-9876", html)
+
     def test_el_sitio_no_puede_poner_precios(self):
         r = self.Order.gt_web_quote(self.pedido([{"id": "single", "qty": 1, "price": 1}]))
         self.assertEqual(r["total"], 150)
@@ -182,7 +231,8 @@ class TestWebQuote(TransactionCase):
 
     def _usuario_tecnico(self):
         grupos = [self.env.ref("sales_team.group_sale_salesman_all_leads").id, self.env.ref("base.group_partner_manager").id]
-        return self.env["res.users"].with_context(no_reset_password=True).create(
+        Usuario = self.env["res.users"].with_context(no_reset_password=True)
+        return Usuario.search([("login", "=", "web-test-2")]) or Usuario.create(
             {"name": "Web Cotizaciones 2", "login": "web-test-2", "groups_id": [(6, 0, grupos)]})
 
     def test_revision_con_el_usuario_tecnico_sin_correo(self):

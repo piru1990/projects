@@ -28,6 +28,14 @@ class TestWaCompose(TransactionCase):
         self.assertIn(self.order.name, wizard.body)
         self.assertNotIn("{", wizard.body)
 
+    def test_usa_el_telefono_del_pedido(self):
+        """Un cliente puede pedir en el sitio con otro número: el botón del pedido escribe a ese, y el de su ficha no cambia."""
+        if "gt_telefono" not in self.order._fields:
+            self.skipTest("gatherings_cotizacion no está instalado")
+        self.assertEqual(self._wizard(self.order).phone, "5541-2293")
+        self.order.gt_telefono = "4444-9876"
+        self.assertEqual((self._wizard(self.order).phone, self._wizard(self.partner).phone), ("4444-9876", "5541-2293"))
+
     def test_open_url_and_chatter(self):
         wizard = self._wizard(self.partner, "gatherings_whatsapp.wa_template_partner_hello")
         before = len(self.partner.message_ids)

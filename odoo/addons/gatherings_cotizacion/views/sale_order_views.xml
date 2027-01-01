@@ -24,6 +24,7 @@
                 <field name="gt_fecha_entrega"/>
                 <field name="gt_horario"/>
                 <field name="gt_direccion"/>
+                <field name="gt_telefono" placeholder="El de su ficha"/>
             </xpath>
         </field>
     </record>

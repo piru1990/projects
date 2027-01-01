@@ -25,11 +25,12 @@ class GtWaCompose(models.TransientModel):
         """Crea el asistente para un cliente o pedido y lo devuelve como acción de ventana."""
         record = self.env[res_model].browse(res_id)
         partner = record if res_model == "res.partner" else record.partner_id
+        del_pedido = "gt_telefono" in record._fields and record.gt_telefono   # el que dio el cliente en el sitio (gatherings_cotizacion)
         wizard = self.create({
             "res_model": res_model,
             "res_id": res_id,
             "partner_id": partner.id,
-            "phone": partner._wa_phone() if partner else "",
+            "phone": del_pedido or (partner._wa_phone() if partner else ""),
         })
         return {
             "type": "ir.actions.act_window",

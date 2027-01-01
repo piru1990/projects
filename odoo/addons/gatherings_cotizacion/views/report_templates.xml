@@ -6,7 +6,7 @@
             <t t-set="address">
                 <strong t-out="doc.partner_id.name"/>
                 <div t-if="doc.partner_id.email" t-out="doc.partner_id.email"/>
-                <div t-if="doc.partner_id.phone" t-out="doc.partner_id.phone"/>
+                <div t-if="doc.gt_telefono or doc.partner_id.phone" t-out="doc.gt_telefono or doc.partner_id.phone"/>
             </t>
             <div class="page gt-cotizacion">
                 <t t-set="layout_document_title">
