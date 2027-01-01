@@ -10,7 +10,8 @@ if "crm.lead" in env:
 grupos = [env.ref(g).id for g in GRUPOS]
 usuario = env["res.users"].with_context(active_test=False).search([("login", "=", LOGIN)], limit=1)
 vals = {"name": "Web Cotizaciones", "login": LOGIN, "active": True, "groups_id": [(6, 0, grupos)],
-        "notification_type": "email"}
+        "notification_type": "email",
+        "tz": "America/Guatemala"}   # sin zona, Odoo usa UTC: lo pedido de 18:00 a 23:59 saldría con la fecha del día siguiente
 if usuario:
     usuario.write(vals)
     print(f"Usuario {LOGIN} actualizado (id {usuario.id}).")

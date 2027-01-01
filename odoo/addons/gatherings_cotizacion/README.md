@@ -27,7 +27,7 @@ Si Odoo no responde, el sitio guarda el pedido y lo reintenta con la misma refer
 ## Instalar en la Mac mini
 1. Traer el código (`git pull` de `main`) y hacer respaldo: `odoo/scripts/backup.sh`.
 2. Desde `odoo/`: `docker compose run --rm odoo odoo -d gatherings -i gatherings_cotizacion --stop-after-init` y `docker compose restart odoo`.
-3. `./scripts/setup_cotizaciones.sh` crea el usuario técnico `web-cotizaciones` (Ventas + crear contactos, sin acceso a Ajustes) y muestra su llave API **una vez**. Es el secreto `ODOO_API_KEY` de Cloudflare Pages; no se sube al repo ni se pega en chats.
+3. `./scripts/setup_cotizaciones.sh` crea el usuario técnico `web-cotizaciones` (Ventas + crear contactos, sin acceso a Ajustes, con la hora de Guatemala: de ahí sale la fecha de la cotización) y muestra su llave API **una vez**. Es el secreto `ODOO_API_KEY` de Cloudflare Pages; no se sube al repo ni se pega en chats.
 4. Revisar en Odoo: Ajustes → Compañías (logo y **Correo = hola@gatheringsgt.com**: es el remitente de las cotizaciones y el destino de los avisos de revisión; sin él los correos no salen y las cotizaciones quedan en borrador), un producto (pestaña «Sitio web y cotizaciones»), y que `hola@` siga enviando.
 
 ## Cloudflare
