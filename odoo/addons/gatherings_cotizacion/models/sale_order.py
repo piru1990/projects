@@ -264,6 +264,19 @@ class SaleOrder(models.Model):
         plantilla.send_mail(self.id, force_send=True, raise_exception=True, email_values=valores)
         self._gt_nota(f"Correo «{plantilla.name}» enviado a {self.partner_id.email}.")
 
+    def _find_mail_template(self):
+        """El botón «Enviar por correo electrónico» manda el mismo correo y PDF que el sitio, también en un pedido confirmado. Los de Odoo van en inglés."""
+        plantilla = self.env.ref("gatherings_cotizacion.mail_template_cotizacion", raise_if_not_found=False)
+        return plantilla if plantilla and not self.env.context.get("proforma") else super()._find_mail_template()
+
+    def action_quotation_send(self):
+        """Con el marco de Gatherings. El de Odoo agrega una firma y un botón al portal, que el cliente no puede abrir (Cloudflare Access)."""
+        accion = super().action_quotation_send()
+        plantilla = self.env.ref("gatherings_cotizacion.mail_template_cotizacion", raise_if_not_found=False)
+        if plantilla and accion["context"].get("default_template_id") == plantilla.id:
+            accion["context"].update(default_email_layout_xmlid=plantilla.email_layout_xmlid, default_partner_ids=self.partner_id.ids)
+        return accion
+
     def _gt_url(self):
         base = self.env["ir.config_parameter"].sudo().get_param("web.base.url", "")
         return f"{base}/odoo/action-sale.action_quotations_with_onboarding/{self.id}"
