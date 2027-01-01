@@ -46,3 +46,10 @@ def test_sitio_avisa_los_productos_que_van_a_revision():
     texto = (RAIZ / "gatheringsgt" / "assets" / "shared.js").read_text(encoding="utf-8")
     sitio = set(re.findall(r'\{id:"([a-z-]+)",[^\n]*?rev:true,', texto))
     assert sitio == {p["web_id"] for p in catalogo.PRODUCTOS if p.get("revision")}
+
+
+def test_horarios_de_entrega_coinciden():
+    """El sitio exige 12 horas antes de que empiece el horario; Odoo usa la misma hora para saber si un pedido que esperó llegó tarde."""
+    for archivo in ("assets/shared.js", "_worker.js"):
+        slots = re.search(r"SLOTS = \{(.*?)\}", (RAIZ / "gatheringsgt" / archivo).read_text(encoding="utf-8"))[1]
+        assert {nombre: int(hora) for nombre, hora in re.findall(r'"([^"]+)": (\d+)', slots)} == catalogo.HORARIOS, archivo

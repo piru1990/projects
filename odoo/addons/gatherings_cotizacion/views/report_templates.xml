@@ -48,7 +48,7 @@
                                     <span t-if="line.product_id.product_tmpl_id.gt_unit_label"> <t t-out="line.product_id.product_tmpl_id.gt_unit_label"/>s</span>
                                 </td>
                                 <td class="text-end text-nowrap">
-                                    <span t-if="line.price_unit" t-field="line.price_unit"/>
+                                    <span t-if="line.price_unit" t-field="line.price_unit" t-options='{"widget": "monetary", "display_currency": line.currency_id}'/>
                                     <span t-else="">Por confirmar</span>
                                 </td>
                                 <td class="text-end text-nowrap"><span t-field="line.price_total"/></td>
