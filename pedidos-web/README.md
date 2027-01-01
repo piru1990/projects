@@ -22,7 +22,7 @@ Este Worker (cron cada 5 minutos)
 - **Costo:** Q0. Cabe en el plan gratis de Cloudflare (D1, 1 de los 5 cron de la cuenta y correo a direcciones verificadas).
 
 ## Publicar por primera vez
-El orden importa. Hasta el paso 6 nada cambia para los clientes.
+Hecho el 2026-12-31; queda como guía para rehacerlo o mudarlo. El orden importa: hasta el paso 6 nada cambia para los clientes.
 
 1. **Base D1**, desde esta carpeta y con la rama todavía sin fusionar: `wrangler login` (la cuenta donde está gatheringsgt.com), `wrangler d1 create gatherings-pedidos --location enam`, copiar el id a `wrangler.toml`, crear la tabla con `wrangler d1 execute gatherings-pedidos --remote --file schema.sql` y guardar el id en la rama (commit).
 2. **Fusionar la rama a `main`.** El sitio se publica solo, pero sin la base conectada se comporta igual que hoy.
@@ -36,7 +36,7 @@ El orden importa. Hasta el paso 6 nada cambia para los clientes.
 4. **Correo** (Cloudflare → Email Service):
    - *Email Sending → Onboard Domain*: el **subdominio** `avisos.gatheringsgt.com`. No el dominio principal: Cloudflare le agregaría una regla DMARC «reject» que afecta al correo de hola@. En sus *Settings*, apagar *Email preview* (guarda copia de los correos).
    - *Destination addresses*: agregar los correos que reciben los avisos y abrir el enlace de verificación que le llega a cada uno (el de la propia cuenta de Cloudflare queda verificado solo). No usar hola@: Odoo lee ese buzón, marca los mensajes como leídos y crea una iniciativa en el CRM por cada uno.
-5. **Este Worker**, desde esta carpeta: `wrangler deploy`, `wrangler secret put AVISAR_A` (correos separados por coma) y `wrangler secret put TAREA_SECRET` (`openssl rand -hex 32`).
+5. **Este Worker**, desde esta carpeta: `wrangler deploy` y `wrangler secret put TAREA_SECRET` (`openssl rand -hex 32`). Los correos que reciben los avisos van en `AVISAR_A`, separados por coma: Cloudflare → Workers → gatherings-pedidos → Settings → Variables and Secrets.
 6. **Conectar el sitio:** Cloudflare Pages → gatheringsgt → Settings → Production: enlace D1 `DB` → `gatherings-pedidos` y secreto `TAREA_SECRET` (el mismo). Aplica desde el siguiente despliegue: GitHub → Actions → Desplegar sitio → Run workflow.
 7. **Probar:** `docker compose stop odoo`, mandar un pedido desde el sitio con un correo propio, **entrega en 3 días o más** y un enlace de Waze en la dirección. Debe aparecer «¡Recibimos tu pedido!» y llegar el aviso (el primero puede tardar 20 minutos, mientras Cloudflare activa el cron). Después, `docker compose up -d odoo`: debe llegar **una** cotización.
 
@@ -48,6 +48,7 @@ El orden importa. Hasta el paso 6 nada cambia para los clientes.
 ## Operación
 - **Llegó «pedido del sitio en espera»:** Odoo no responde. Casi siempre la Mac se reinició y espera la clave. Al volver, la cotización sale sola en 5 minutos o menos. Si el correo empieza por «El reintento automático falló», el problema es el sitio: 403 = `TAREA_SECRET` distinto en Pages y en el Worker; 503 = falta `DB` o `TAREA_SECRET` en Pages, o falta desplegar.
 - **Llegó «pedido por atender a mano»:** el correo dice por qué (Odoo no lo aceptó o no pudo enviar correos). Contactar al cliente y, si no tiene cotización en Odoo, crearla.
+- **Cambiar quién recibe los avisos:** verificar la dirección (paso 4) y editar `AVISAR_A` en el panel.
 - **Un aviso no llegó:** Cloudflare → Email Service → Activity log («Delivered» o «Spam rejected»).
 - **Ver la bandeja** (sin datos de clientes): `wrangler d1 execute gatherings-pedidos --remote --command "SELECT ref, datetime(creado/1000,'unixepoch','-6 hours') AS recibido, estado, intentos, cotizacion, error FROM pedidos ORDER BY creado DESC LIMIT 20"`
 - **Registros:** Cloudflare → Workers → gatherings-pedidos → Logs.
