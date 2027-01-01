@@ -1,6 +1,7 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
+from freezegun import freeze_time
 from psycopg2 import IntegrityError
 
 from odoo import fields
@@ -234,6 +235,18 @@ class TestWebQuote(TransactionCase):
         Usuario = self.env["res.users"].with_context(no_reset_password=True)
         return Usuario.search([("login", "=", "web-test-2")]) or Usuario.create(
             {"name": "Web Cotizaciones 2", "login": "web-test-2", "groups_id": [(6, 0, grupos)]})
+
+    def test_de_noche_lleva_la_fecha_de_guatemala(self):
+        """A las 19:30 de Guatemala ya es el día siguiente en UTC. La fecha sale de la zona horaria del usuario técnico (setup_cotizaciones)."""
+        usuario = self._usuario_tecnico()
+        usuario.tz = "America/Guatemala"
+        with freeze_time("2027-01-01 01:30:00"):
+            orden = self._orden(self.Order.with_user(usuario).gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], fecha="2027-01-02")))
+            reporte = self.env["ir.actions.report"].with_user(usuario).sudo()
+            html = reporte._render_qweb_html("gatherings_cotizacion.report_cotizacion", orden.ids)[0].decode()
+        self.assertEqual(orden.validity_date, date(2027, 1, 7))
+        self.assertIn("31/12/2026", html)
+        self.assertNotIn("01/01/2027", html)
 
     def test_revision_con_el_usuario_tecnico_sin_correo(self):
         """Un pedido a la medida llega a «revisión» aunque el usuario técnico no tenga correo (la actividad le avisa a otro usuario)."""
