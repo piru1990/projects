@@ -3,8 +3,9 @@
     <!-- Los correos no llevan enlaces al portal de Odoo (está detrás de Cloudflare Access) ni imágenes de erp.gatheringsgt.com:
          el logo se carga desde el sitio público. Colores de la marca: azul #031666, menta #AFDCBF, verde #4EB969. -->
     <data noupdate="0">
-        <!-- El marco de los dos correos. Va aparte del texto, que se puede editar en Odoo antes de enviar: el editor convertiría el centrado
-             en márgenes fijos y el correo saldría corrido en un teléfono. -->
+        <!-- El marco de todo lo que se le manda al cliente desde un pedido: los correos de abajo y los mensajes que escribe el equipo, que llevan la firma
+             de quien escribe (el aviso de cancelar, con el marco «light» en Odoo, no). Va aparte del texto, que se puede editar en Odoo antes de
+             enviar: el editor convertiría el centrado en márgenes fijos y el correo saldría corrido en un teléfono. -->
         <template id="correo_marco">
 <div style="margin:0;padding:0;background-color:#EBEBEB;font-family:'Gotham Narrow','Barlow Semi Condensed',Arial,sans-serif;color:#031666;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#EBEBEB;"><tr><td align="center" style="padding:24px 12px;">
@@ -12,7 +13,9 @@
       <tr><td align="center" style="background-color:#031666;padding:24px;">
         <img src="https://gatheringsgt.com/assets/brand/logo-blanco.png" alt="Gatherings" width="220" style="display:block;border:0;height:auto;max-width:220px;"/>
       </td></tr>
-      <tr><td style="padding:28px 28px 8px 28px;font-size:16px;line-height:1.5;color:#031666;"><t t-out="message.body"/></td></tr>
+      <tr><td style="padding:28px 28px 8px 28px;font-size:16px;line-height:1.5;color:#031666;word-break:break-word;"><t t-out="message.body"/>
+        <div t-if="email_add_signature and message.email_layout_xmlid != 'mail.mail_notification_light' and not is_html_empty(signature)" style="margin:14px 0 0 0;" t-out="signature"/>
+      </td></tr>
       <tr><td align="center" style="padding:20px 28px 28px 28px;">
         <a href="https://wa.me/50255412293" style="display:inline-block;background-color:#4EB969;color:#031666;text-decoration:none;font-weight:bold;padding:12px 24px;font-size:16px;">Escribir por WhatsApp</a>
       </td></tr>
@@ -77,6 +80,26 @@
   <t t-set="a_medida" t-value="object.order_line.filtered(lambda l: l.product_id and l.product_id.product_tmpl_id.gt_quote_mode == 'review')"/>
   <p t-if="a_medida" style="margin:0 0 14px 0;">Tu pedido incluye <strong><t t-out="', '.join(a_medida.mapped('product_id.name'))"/></strong>, que se cotiza a la medida o con precio por confirmar. Por eso no te enviamos la cotización al instante: la preparamos con cuidado y te la mandamos completa.</p>
   <p style="margin:0 0 14px 0;">Nuestro equipo revisa los detalles y te enviará tu cotización por este mismo medio en breve. Si necesitas algo antes, escríbenos por WhatsApp.</p>
+</div>
+            </field>
+        </record>
+
+        <!-- El aviso al cliente cuando se cancela un pedido o una cotización ya enviada («Cancelar» → «Enviar y cancelar»). No habla de reembolsos ni de
+             anticipos: si hace falta, quien cancela lo escribe en la ventana. -->
+        <record id="mail_template_cancelado" model="mail.template">
+            <field name="name">Pedido cancelado (Gatherings)</field>
+            <field name="model_id" ref="sale.model_sale_order"/>
+            <field name="subject">Cancelación de tu {{ 'pedido' if object.state == 'sale' else 'cotización' }} de Gatherings {{ object.name }}</field>
+            <field name="email_from">{{ object.company_id.email_formatted or user.email_formatted }}</field>
+            <field name="email_to">{{ object.partner_id.email }}</field>
+            <field name="email_layout_xmlid">gatherings_cotizacion.correo_marco</field>
+            <field name="auto_delete" eval="True"/>
+            <field name="body_html" type="html">
+<div style="font-family:'Gotham Narrow','Barlow Semi Condensed',Arial,sans-serif;font-size:16px;line-height:1.5;color:#031666;">
+  <t t-set="confirmado" t-value="object.state == 'sale'"/>
+  <p style="margin:0 0 14px 0;font-family:Georgia,serif;font-size:22px;letter-spacing:1px;text-transform:uppercase;"><t t-out="'Pedido cancelado' if confirmado else 'Cotización cancelada'"/></p>
+  <p style="margin:0 0 14px 0;">Hola <t t-out="object.partner_id.name or ''">Cliente</t>, te confirmamos que <t t-out="'tu pedido' if confirmado else 'tu cotización'"/> <strong><t t-out="object.name"/></strong> <t t-out="'quedó cancelado' if confirmado else 'quedó cancelada'"/>.</p>
+  <p style="margin:0 0 14px 0;">Si tienes alguna pregunta o quieres hacer otro pedido, responde este correo o escríbenos por WhatsApp.</p>
 </div>
             </field>
         </record>

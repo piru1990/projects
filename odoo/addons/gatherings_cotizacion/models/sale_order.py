@@ -15,6 +15,7 @@ MAX_CANTIDAD = 999
 MAX_TEXTO = 1000
 ATRASO_MIN = 10   # minutos: un pedido que llega más tarde que esto estuvo esperando a que Odoo volviera
 SIN_AVISO = "Odoo no pudo avisar por correo de esta revisión."
+MENCION = re.compile(r'<a [^>]*\bo_mail_redirect\b[^>]*>(.*?)</a>', re.S)   # «@Ana Pérez» en un mensaje: un enlace a su ficha en Odoo
 
 
 def _digitos(telefono):
@@ -276,6 +277,28 @@ class SaleOrder(models.Model):
         if plantilla and accion["context"].get("default_template_id") == plantilla.id:
             accion["context"].update(default_email_layout_xmlid=plantilla.email_layout_xmlid, default_partner_ids=self.partner_id.ids)
         return accion
+
+    def action_cancel(self):
+        """El aviso al cliente, en español. El de Odoo sale en inglés y habla de reembolsos."""
+        accion = super().action_cancel()
+        plantilla = self.env.ref("gatherings_cotizacion.mail_template_cancelado", raise_if_not_found=False)
+        if plantilla and isinstance(accion, dict) and accion.get("res_model") == "sale.order.cancel":
+            accion["context"]["default_template_id"] = plantilla.id
+        return accion
+
+    def _message_compute_subject(self):
+        """El asunto de lo que se escribe desde el historial: el mismo del correo de la cotización, no solo «S00052»."""
+        return f"Tu {'cotización' if self.state in ('draft', 'sent') else 'pedido'} de Gatherings {self.name}"
+
+    def _notify_by_email_render_layout(self, message, recipients_group, msg_vals=False, render_values=None):
+        """Lo que le llega al cliente desde su pedido va con el marco de Gatherings y sin enlaces a Odoo, que no puede abrir (Cloudflare Access).
+        Lo del equipo no cambia: los mensajes le llegan con el de Odoo y su botón para abrir el pedido. La invitación a seguir un pedido
+        («user_notification») tampoco: su texto va en el marco de Odoo, y con el de Gatherings llegaría vacía."""
+        al_cliente = recipients_group["notification_group_name"] != "user" and message.message_type != "user_notification"
+        if al_cliente:
+            msg_vals = {**(msg_vals or {}), "email_layout_xmlid": "gatherings_cotizacion.correo_marco"}
+        cuerpo = super()._notify_by_email_render_layout(message, recipients_group, msg_vals=msg_vals, render_values=render_values)
+        return Markup(MENCION.sub(r"\1", cuerpo or "")) if al_cliente else cuerpo
 
     def _gt_url(self):
         base = self.env["ir.config_parameter"].sudo().get_param("web.base.url", "")

@@ -2,6 +2,7 @@ import re
 from unittest.mock import patch
 
 from lxml import html
+from markupsafe import Markup
 
 from odoo.tests import Form, TransactionCase, tagged
 
@@ -13,7 +14,8 @@ def piezas(cuerpo):
 
 @tagged("post_install", "-at_install")
 class TestEnviarPorCorreo(TransactionCase):
-    """El botón «Enviar por correo electrónico» de un pedido en Odoo, usado por una vendedora que tiene Odoo en español."""
+    """Lo que recibe el cliente desde su pedido en Odoo (el botón «Enviar por correo electrónico», el historial y el aviso de cancelar), con una
+    vendedora que tiene Odoo en español."""
 
     @classmethod
     def setUpClass(cls):
@@ -24,6 +26,7 @@ class TestEnviarPorCorreo(TransactionCase):
         cls.vendedora = cls.env["res.users"].with_context(no_reset_password=True).create({
             "name": "Vendedora", "login": "vendedora", "email": "vendedora@example.com", "lang": "es_419", "signature": "Firma de la vendedora",
             "groups_id": [(6, 0, [cls.env.ref("sales_team.group_sale_salesman_all_leads").id])]})
+        cls.jefa = cls.vendedora.copy({"name": "Jefa", "login": "jefa", "email": "jefa@example.com", "notification_type": "email"})
         cls.cliente = cls.env["res.partner"].create({"name": "Ana Pérez", "email": "ana@example.com", "lang": "es_419"})
         cls.env["res.partner"].create({"name": "Ana", "email": "ana@example.com"})
         cls.q = cls.env.company.currency_id.symbol   # «Q» en producción; una base vacía trae «$»
@@ -36,8 +39,8 @@ class TestEnviarPorCorreo(TransactionCase):
                            (0, 0, {"product_id": producto.id, "name": "[GT-HOMESTYLE] The Homestyle\nSin nueces", "product_uom_qty": 3, "price_unit": 500}),
                            (0, 0, {"display_type": "line_note", "name": "Envío incluido."})]})
 
-    def correo(self, accion):
-        """El correo que recibe Ana con la acción."""
+    def salidas(self, accion):
+        """Los correos que salen con la acción."""
         salidas = []
 
         def captura(_servidor, message, *args, **kwargs):
@@ -46,8 +49,26 @@ class TestEnviarPorCorreo(TransactionCase):
 
         with patch.object(type(self.env["ir.mail_server"]), "send_email", captura):
             accion()
-        correo, = [m for m in salidas if "ana@example.com" in m["To"]]
-        return correo
+        return salidas
+
+    def correos(self, accion, *personas):
+        """El correo que recibe cada una de esas personas con la acción: uno solo por persona."""
+        salidas, resultado = self.salidas(accion), []
+        for persona in personas:
+            correo, = [m for m in salidas if persona in m["To"]]
+            resultado.append(correo)
+        return resultado
+
+    def correo(self, accion):
+        """El correo que recibe Ana con la acción."""
+        return self.correos(accion, "ana@example.com")[0]
+
+    def con_el_marco(self, correo):
+        """Revisa que el correo lleve una vez el diseño de Gatherings y ningún enlace aparte del de WhatsApp. Devuelve el texto."""
+        cuerpo = correo.get_body(("html",)).get_content()
+        self.assertEqual(cuerpo.count("logo-blanco.png"), 1)
+        self.assertEqual(re.findall(r'href="([^"]+)"', cuerpo), ["https://wa.me/50255412293"])   # nada que lleve al portal
+        return " ".join(html.fromstring(cuerpo).text_content().split())
 
     def envia(self, orden):
         """Pulsa el botón y envía sin cambiar nada. Devuelve el asunto, el texto, el nombre de los adjuntos y el HTML que recibe el cliente."""
@@ -121,3 +142,71 @@ class TestEnviarPorCorreo(TransactionCase):
     def test_proforma_sigue_con_la_de_odoo(self):
         orden = self.pedido().with_context(proforma=True)
         self.assertEqual(orden._find_mail_template(), self.env.ref("sale.email_template_edi_sale"))
+
+    def test_mensaje_del_historial(self):
+        for confirmado, asunto in ((False, "Tu cotización de Gatherings"), (True, "Tu pedido de Gatherings")):
+            orden = self.pedido()
+            if confirmado:
+                orden.action_confirm()
+            orden.message_subscribe(self.jefa.partner_id.ids)
+            mencion = Markup('<p>Hola <a href="/odoo/res.partner/%s" class="o_mail_redirect" data-oe-model="res.partner">@Ana Pérez</a> ¿te queda bien a las 9?</p>')
+            escribe = lambda: orden.with_user(self.vendedora).message_post(  # noqa: E731
+                body=mencion % self.cliente.id, message_type="comment", subtype_xmlid="mail.mt_comment", partner_ids=orden.partner_id.ids)
+            cliente, equipo = self.correos(escribe, "ana@example.com", "jefa@example.com")
+            self.assertEqual(cliente["Subject"], f"{asunto} {orden.name}")
+            self.assertEqual(self.con_el_marco(cliente), "Hola @Ana Pérez ¿te queda bien a las 9? Firma de la vendedora Escribir por WhatsApp "
+                             "Gatherings · hola@gatheringsgt.com · WhatsApp +502 5541-2293 · gatheringsgt.com")
+            del_equipo = equipo.get_body(("html",)).get_content()   # el de Odoo, con el botón para abrir el pedido
+            self.assertIn("/mail/view?", del_equipo)
+            self.assertNotIn("logo-blanco.png", del_equipo)
+
+    def test_escribirle_desde_el_engranaje(self):
+        """«Envíe un correo»: Odoo abre la ventana sin plantilla y con otro de sus marcos. Con varios pedidos elegidos en la lista, cada cliente recibe el suyo."""
+        pantalla = self.env(user=self.vendedora, context={"lang": "es_419", "hide_default_template": True})
+        orden, otra = self.pedido(), self.pedido(partner_id=self.env["res.partner"].create({"name": "Luis", "email": "luis@example.com"}).id)
+        for ordenes, clientes in ((orden, ["ana@example.com"]), (orden | otra, ["ana@example.com", "luis@example.com"])):
+            ventana = Form(pantalla["mail.compose.message"].with_context(**ordenes.with_env(pantalla).action_quotation_send()["context"]))
+            ventana.subject, ventana.body = "Feriado", "<p>Mañana no abrimos.</p>"
+            if len(ordenes) == 1:
+                ventana.partner_ids.add(self.cliente)
+            for correo in self.correos(ventana.save().action_send_mail, *clientes):
+                self.assertIn("Mañana no abrimos. Firma de la vendedora Escribir por WhatsApp", self.con_el_marco(correo))
+
+    def test_cancelar_y_avisar(self):
+        pantalla = self.env(user=self.vendedora, context={"lang": "es_419"})
+        for estado, asunto, texto in (("sale", "Cancelación de tu pedido de Gatherings", "Pedido cancelado Hola Ana Pérez, te confirmamos que tu pedido {} quedó cancelado."),
+                                      ("sent", "Cancelación de tu cotización de Gatherings", "Cotización cancelada Hola Ana Pérez, te confirmamos que tu cotización {} quedó cancelada.")):
+            orden = self.pedido(state=estado)
+            orden.message_subscribe(self.jefa.partner_id.ids)
+            accion = orden.with_env(pantalla).action_cancel()
+            ventana = Form(pantalla["sale.order.cancel"].with_context(**accion["context"])).save()
+            cliente, equipo = self.correos(ventana.action_send_mail_and_cancel, "ana@example.com", "jefa@example.com")
+            self.assertEqual(orden.state, "cancel")
+            self.assertEqual(cliente["Subject"], f"{asunto} {orden.name}")
+            self.assertEqual(self.con_el_marco(cliente), f"{texto.format(orden.name)} Si tienes alguna pregunta o quieres hacer otro pedido, responde este correo "
+                             "o escríbenos por WhatsApp. Escribir por WhatsApp Gatherings · hola@gatheringsgt.com · WhatsApp +502 5541-2293 · gatheringsgt.com")
+            self.assertIn("/mail/view?", equipo.get_body(("html",)).get_content())
+
+    def test_solo_un_archivo_y_reintento(self):
+        """Sin texto van el marco, la firma y el archivo. Si el envío falla y se reintenta, sale igual."""
+        orden = self.pedido()
+        archivo = self.env["ir.attachment"].with_user(self.vendedora).create({"name": "menu.txt", "raw": b"x", "res_model": "mail.compose.message", "res_id": 0})
+        correo = self.correo(lambda: orden.with_user(self.vendedora).message_post(
+            attachment_ids=archivo.ids, message_type="comment", subtype_xmlid="mail.mt_comment", partner_ids=orden.partner_id.ids))
+        self.assertEqual([a.get_filename() for a in correo.iter_attachments()], ["menu.txt"])
+        mensaje = orden.message_ids.filtered(lambda m: m.message_type == "comment")
+        mensaje.sudo().notification_ids.notification_status = "exception"
+        reintento = self.env["mail.resend.message"].with_context(mail_message_to_resend=mensaje.id).create({})
+        self.assertEqual(self.con_el_marco(self.correo(reintento.resend_mail_action)), self.con_el_marco(correo))
+
+    def test_cancelar_sin_avisar(self):
+        borrador, enviada = self.pedido(), self.pedido(state="sent")
+        ventana = Form(self.env["sale.order.cancel"].with_context(**enviada.action_cancel()["context"])).save()
+        self.assertEqual(self.salidas(ventana.action_cancel) + self.salidas(borrador.action_cancel), [])   # un borrador se cancela sin ventana
+        self.assertEqual((enviada.state, borrador.state), ("cancel", "cancel"))
+
+    def test_invitar_a_seguir_el_pedido_sigue_con_el_correo_de_odoo(self):
+        """Su texto va en el marco de Odoo: con el de Gatherings llegaría vacío."""
+        invitacion = self.env["mail.wizard.invite"].with_user(self.vendedora).create({
+            "res_model": "sale.order", "res_id": self.pedido().id, "partner_ids": self.cliente.ids, "notify": True})
+        self.assertIn("vendedora@example.com", self.correo(invitacion.add_followers).get_body(("html",)).get_content())
