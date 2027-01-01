@@ -27,7 +27,7 @@ PRODUCTOS = [
 IMPUESTO_ANTERIOR = "IVA 12% (incluido)"
 VALIDEZ_DIAS = 7
 ENVIO_NOTA = "Envío a domicilio: Q35–Q45 según la zona; se confirma aparte."
-HORARIOS = ("Durante la mañana", "Durante la tarde")
+HORARIOS = {"Durante la mañana": 8, "Durante la tarde": 13}   # hora en que empieza cada uno; igual que SLOTS en el sitio
 
 # Freno al abuso (el endpoint envía correos a quien escriba el formulario).
 LIMITE_POR_CORREO_DIA = 5      # más solicitudes del mismo correo en 24 h: se rechazan

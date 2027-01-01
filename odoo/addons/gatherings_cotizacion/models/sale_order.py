@@ -116,6 +116,12 @@ class SaleOrder(models.Model):
         return (f"El pedido esperó {max(1, round(horas))} h porque Odoo no respondía y la entrega es el {datos['fecha'].strftime('%d/%m/%Y')}: "
                 "contacta al cliente antes de cotizar.")
 
+    @api.model
+    def _gt_entrega_empezo(self, datos):
+        """Si ya empezó el horario de entrega, en la zona horaria del usuario del sitio. Sin horario, cuenta cuando termina el día."""
+        inicio = datetime.combine(datos["fecha"], datetime.min.time()) + timedelta(hours=catalogo.HORARIOS.get(datos["horario"], 24))
+        return fields.Datetime.context_timestamp(self, datetime.now()).replace(tzinfo=None) >= inicio
+
     # ---- punto de entrada para el sitio ----------------------------------------------------------------------------
 
     @api.model
@@ -152,7 +158,7 @@ class SaleOrder(models.Model):
         atraso = self._gt_motivo_atraso(datos, self._gt_horas_de_espera(payload))
         if atraso:
             motivos.append(atraso)
-        vencida = bool(datos["fecha"]) and datos["fecha"] < fields.Date.context_today(self)
+        vencida = bool(atraso) and self._gt_entrega_empezo(datos)   # un «pedido recibido» ya no le sirve al cliente
         lineas = [(0, 0, {"product_id": prod.product_variant_id.id, "product_uom_qty": qty}) for prod, qty in datos["lineas"]]
         lineas.append((0, 0, {"display_type": "line_note", "name": catalogo.ENVIO_NOTA}))
         # mail_create_nosubscribe: el usuario técnico del sitio no tiene correo; como seguidor, cada mensaje del chatter

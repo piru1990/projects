@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -195,6 +196,13 @@ class TestWebQuote(TransactionCase):
         self.assertNotIn("incluyen IVA", html)
         self.assertIn("The Cozy", html)
 
+    def test_pdf_muestra_los_precios_como_moneda(self):
+        """Odoo guarda los precios con 4 decimales por los costos (odoo/importer): el cliente no debe ver «260.0000»."""
+        self.env.ref("product.decimal_price").digits = 4
+        orden = self._orden(self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 2}])))
+        html = self.env["ir.actions.report"]._render_qweb_html("gatherings_cotizacion.report_cotizacion", orden.ids)[0].decode()
+        self.assertEqual(re.findall(r'oe_currency_value">([^<]+)', html), ["260.00", "520.00", "520.00"])   # unitario, importe y total
+
     def test_texto_de_pago_editable(self):
         self.env.company.gt_pago_texto = "Anticipo del 50 %\nDepósito Banco X, cuenta 123"
         r = self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}]))
@@ -347,6 +355,25 @@ class TestWebQuote(TransactionCase):
         self.assertIn("contacta al cliente", orden.gt_revision)
         self.assertTrue(orden.activity_ids)
         self.assertFalse(self.mensajes(orden))   # el cliente no recibe un «pedido recibido» de una entrega que ya pasó
+
+    def test_si_el_horario_de_entrega_ya_empezo_solo_se_entera_el_equipo(self):
+        """Odoo vuelve el mismo día de la entrega: un «pedido recibido» le sirve al cliente solo si su horario no ha empezado."""
+        usuario = self._usuario_tecnico()
+        usuario.tz = "America/Guatemala"
+        dia = date.today() + timedelta(days=10)   # en el futuro: así los límites contra abuso no cuentan los pedidos que ya hay en la base
+        for horario, hora, correos in (("Durante la mañana", "07:59", 1), ("Durante la mañana", "08:00", 0), ("Durante la tarde", "12:59", 1),
+                                       ("Durante la tarde", "13:00", 0), ("Durante la tarde", "19:30", 0), ("", "23:59", 1)):
+            with self.subTest(horario=horario, hora=hora), freeze_time(f"{dia} {hora}-06:00"):
+                orden = self._orden(self.Order.with_user(usuario).gt_web_quote(self.pedido(
+                    [{"id": "cozy", "qty": 1}], correo=f"ana{hora[:2]}@example.com", fecha=dia.isoformat(), horario=horario, recibido=self._hace(hours=18))))
+                self.assertEqual((orden.state, len(self.mensajes(orden))), ("draft", correos))
+                self.assertIn("contacta al cliente", orden.gt_revision)
+                self.assertTrue(orden.activity_ids)
+
+    def test_pedido_sin_fecha_se_cotiza_haya_esperado_o_no(self):
+        for recibido in (None, self._hace(hours=18)):
+            r = self.Order.gt_web_quote(self.pedido([{"id": "cozy", "qty": 1}], fecha="", recibido=recibido))
+            self.assertEqual(r["estado"], "enviada", r)
 
     def test_fecha_pasada_se_rechaza_si_el_pedido_no_espero(self):
         for recibido in (None, "", "ayer", 5, self._hace(minutes=1), self._hace(hours=-5), "2020-01-01T00:00:00"):

@@ -14,7 +14,7 @@ Formulario (index.html / m/index.html)
                        queda en borrador, el cliente recibe un acuse y Andrea una actividad + correo para revisarla
 ```
 
-Si Odoo no responde, el sitio guarda el pedido y lo reintenta con la misma referencia (`gt_web_ref`, única): nunca se crean dos cotizaciones del mismo pedido. Un pedido que esperó y se entrega mañana o antes queda en borrador para que alguien contacte al cliente. Si el correo de Odoo no funciona, la respuesta lleva `sin_aviso` y el sitio avisa por su cuenta. Ver `pedidos-web/README.md`.
+Si Odoo no responde, el sitio guarda el pedido y lo reintenta con la misma referencia (`gt_web_ref`, única): nunca se crean dos cotizaciones del mismo pedido. Un pedido que esperó y se entrega mañana o antes queda en borrador para que alguien contacte al cliente; si su horario de entrega ya empezó, al cliente no se le escribe. Si el correo de Odoo no funciona, la respuesta lleva `sin_aviso` y el sitio avisa por su cuenta. Ver `pedidos-web/README.md`.
 
 ## Qué instala
 - Campos en producto: `gt_web_id` (id en el sitio), `gt_min_qty`, `gt_unit_label`, `gt_quote_mode` («Precio fijo» o «Requiere revisión»), y en la cotización los datos de entrega.
@@ -43,6 +43,6 @@ Si Odoo no responde, el sitio guarda el pedido y lo reintenta con la misma refer
 - **Correo de hola@:** Odoo abre una iniciativa por cada correo nuevo, menos por las copias de lo que él mismo envía (cotizaciones, avisos de revisión, resúmenes). La respuesta de un cliente a una cotización automática llega como iniciativa («Re: Tu cotización…»); si alguien la envió desde el pedido en Odoo, queda en el pedido.
 - «Ventas → Cotizaciones → filtro *Por revisar (sitio web)*»: lo que espera a Andrea; el motivo está en la pestaña de la cotización y en la actividad.
 - Anticipo y formas de pago: Ajustes → Compañías → campo «Anticipo y forma de pago (cotizaciones)»; el texto (cada línea tal cual) va al final del PDF y del correo. Se edita sin tocar código.
-- Para cambiar un precio o mínimo: editar el producto en Odoo **y** `catalogo.py`, `assets/shared.js` y `_worker.js` (el test avisa si quedan distintos). Que un producto pase por revisión se cambia en el producto («Cotización web»).
+- Para cambiar un precio o mínimo: editar el producto en Odoo **y** `catalogo.py`, `assets/shared.js` y `_worker.js` (el test avisa si quedan distintos). La hora en que empieza cada horario de entrega también está en esos tres archivos. Que un producto pase por revisión se cambia en el producto («Cotización web»).
 - Límites contra abuso: 5 solicitudes por correo al día; más de 30 por hora en total quedan en borrador sin correos al cliente (`catalogo.py`).
 - Gotham Narrow original: reemplazar solo `static/fonts/gotham-narrow-*.ttf`.
