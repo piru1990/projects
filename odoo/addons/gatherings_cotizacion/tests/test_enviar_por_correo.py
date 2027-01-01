@@ -160,6 +160,24 @@ class TestEnviarPorCorreo(TransactionCase):
             self.assertIn("/mail/view?", del_equipo)
             self.assertNotIn("logo-blanco.png", del_equipo)
 
+    def test_a_quien_le_llega_lo_que_se_escribe(self):
+        """Al vendedor y al cliente. Al usuario técnico del sitio, que no tiene correo, no; a un cliente sin correo sí, para que se note que no le llega."""
+        tecnico = self.vendedora.copy({"name": "Web Cotizaciones", "login": "web-test", "email": False, "notification_type": "email"})
+        en_bandeja = self.vendedora.copy({"name": "Bodega", "login": "bodega", "email": False, "notification_type": "inbox"})
+        sin_correo = self.env["res.partner"].create({"name": "Luis"})
+        modelos = ["sale.order"] + ["crm.lead"] * ("crm.lead" in self.env)
+        for vendedor, cliente, esperados in ((self.vendedora, self.cliente, self.vendedora.partner_id + self.cliente), (tecnico, self.cliente, self.cliente),
+                                             (tecnico, sin_correo, sin_correo), (en_bandeja, self.cliente, en_bandeja.partner_id + self.cliente)):
+            for modelo in modelos:
+                registro = self.env[modelo].create({"partner_id": cliente.id, "user_id": vendedor.id} | ({"name": "Evento"} if modelo == "crm.lead" else {}))
+                self.assertEqual(vendedor.partner_id in registro.message_partner_ids, vendedor != tecnico, modelo)   # Odoo pone al vendedor a seguirlo
+                registro.message_unsubscribe(registro.message_partner_ids.ids)   # a quien ya lo sigue no hace falta sugerirlo
+                sugeridos = registro.with_user(self.vendedora)._message_get_suggested_recipients()
+                self.assertEqual([s["partner_id"] for s in sugeridos], esperados.ids, modelo)
+        if "crm.lead" in modelos:   # una iniciativa que entró por correo, de alguien que no está en los contactos
+            registro = self.env["crm.lead"].create({"name": "Evento", "email_from": "nueva@example.com", "user_id": tecnico.id})
+            self.assertEqual([s["email"] for s in registro.with_user(self.vendedora)._message_get_suggested_recipients()], ["nueva@example.com"])
+
     def test_escribirle_desde_el_engranaje(self):
         """«Envíe un correo»: Odoo abre la ventana sin plantilla y con otro de sus marcos. Con varios pedidos elegidos en la lista, cada cliente recibe el suyo."""
         pantalla = self.env(user=self.vendedora, context={"lang": "es_419", "hide_default_template": True})
