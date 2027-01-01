@@ -7,7 +7,7 @@ Formulario (index.html / m/index.html)
    └─ POST /api/cotizar  (gatheringsgt/_worker.js, Cloudflare Pages)
         └─ JSON-RPC a erp.gatheringsgt.com  (Service Token de Cloudflare Access + llave API del usuario «web-cotizaciones»)
              └─ sale.order.gt_web_quote()  (este addon)
-                  ├─ crea/reutiliza el cliente (por correo), la cotización (7 días de validez) y un lead en CRM
+                  ├─ crea el cliente, o usa el que ya tiene ese correo sin cambiar su ficha, la cotización (7 días de validez) y una iniciativa en CRM
                   ├─ precios oficiales finales (sin impuesto aparte): los pone Odoo, el sitio solo manda producto + cantidad
                   ├─ envío automático (correo + PDF adjunto, copia a hola@) si todo es de precio fijo y cumple el mínimo
                   └─ si no (The Tailored, The Experience, The Grazing Table, menos del mínimo, mucho tráfico o falla el correo):
@@ -36,9 +36,11 @@ Si Odoo no responde, el sitio guarda el pedido y lo reintenta con la misma refer
 
 ## Pruebas
 - `python3 -m pytest odoo/tests` y `node --test tests/site/*.test.mjs` (no necesitan Odoo).
-- Addon (necesita un Odoo 18 con `sale_management` y `crm`): `odoo -d PRUEBA -i gatherings_cotizacion --test-tags /gatherings_cotizacion --stop-after-init`.
+- Addon, en un Odoo 18 con una base desechable: `odoo -d PRUEBA -i crm,gatherings_whatsapp,gatherings_cotizacion --test-tags /gatherings_cotizacion,/gatherings_whatsapp --stop-after-init`. Sin `crm` se saltan las pruebas de las iniciativas y el resultado igual sale en verde.
 
 ## Operación
+- **Cliente que pide con otro teléfono:** su ficha no cambia, porque el formulario es público. El número que escribió queda en el pedido («Teléfono del pedido») y es el que usan el PDF y el botón de WhatsApp; la nota del pedido y la iniciativa muestran los dos. Si el nuevo es el bueno, se corrige en el contacto.
+- **Correo de hola@:** Odoo abre una iniciativa por cada correo nuevo, menos por las copias de lo que él mismo envía (cotizaciones, avisos de revisión, resúmenes). La respuesta de un cliente a una cotización automática llega como iniciativa («Re: Tu cotización…»); si alguien la envió desde el pedido en Odoo, queda en el pedido.
 - «Ventas → Cotizaciones → filtro *Por revisar (sitio web)*»: lo que espera a Andrea; el motivo está en la pestaña de la cotización y en la actividad.
 - Anticipo y formas de pago: Ajustes → Compañías → campo «Anticipo y forma de pago (cotizaciones)»; el texto (cada línea tal cual) va al final del PDF y del correo. Se edita sin tocar código.
 - Para cambiar un precio o mínimo: editar el producto en Odoo **y** `catalogo.py`, `assets/shared.js` y `_worker.js` (el test avisa si quedan distintos). Que un producto pase por revisión se cambia en el producto («Cotización web»).

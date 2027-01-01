@@ -17,6 +17,11 @@ ATRASO_MIN = 10   # minutos: un pedido que llega más tarde que esto estuvo espe
 SIN_AVISO = "Odoo no pudo avisar por correo de esta revisión."
 
 
+def _digitos(telefono):
+    """Los últimos 8 dígitos, para comparar un mismo número escrito de distintas formas (con o sin +502, guion o espacios)."""
+    return re.sub(r"\D", "", telefono or "")[-8:]
+
+
 class SaleOrder(models.Model):
     _inherit = "sale.order"
 
@@ -25,6 +30,8 @@ class SaleOrder(models.Model):
     gt_fecha_entrega = fields.Date("Fecha del evento o entrega", copy=False)
     gt_horario = fields.Char("Horario de entrega", copy=False)
     gt_direccion = fields.Text("Zona y dirección", copy=False)
+    gt_telefono = fields.Char("Teléfono del pedido", copy=False,
+                              help="El que el cliente dio en el sitio, si no es el de su ficha. Lo usan el PDF y el botón de WhatsApp; vacío, usan el de la ficha.")
     gt_web_ref = fields.Char("Referencia del pedido web", readonly=True, copy=False,
                              help="Identifica el pedido en el sitio: si el sitio lo reintenta, Odoo devuelve esta misma cotización.")
 
@@ -138,6 +145,7 @@ class SaleOrder(models.Model):
         saturado = self.search_count([("gt_web", "=", True), ("create_date", ">=", ahora - timedelta(hours=1))]) >= catalogo.LIMITE_GLOBAL_HORA
 
         partner = self._gt_cliente(datos)
+        datos["telefono_nota"] = self._gt_telefono_nota(partner, datos["telefono"])
         motivos = self._gt_motivos_revision(datos["lineas"])
         if saturado:
             motivos.append("Muchas solicitudes seguidas del sitio web: no se envió nada al cliente, revisa que sea legítima.")
@@ -158,6 +166,8 @@ class SaleOrder(models.Model):
             "gt_fecha_entrega": datos["fecha"],
             "gt_horario": datos["horario"],
             "gt_direccion": datos["direccion"],
+            # Solo si es otro: así, cuando el equipo corrige el número en el contacto, el pedido lo sigue.
+            "gt_telefono": datos["telefono"] if _digitos(datos["telefono"]) not in ("", _digitos(partner.phone)) else False,
             "order_line": lineas,
         })
         orden._gt_nota(self._gt_detalle_html(datos))
@@ -195,22 +205,27 @@ class SaleOrder(models.Model):
 
     @api.model
     def _gt_cliente(self, datos):
+        """La ficha con ese correo, sin cambiarle nada (el formulario es público: basta con saber el correo de un cliente), o una nueva."""
         Partner = self.env["res.partner"]
         partner = Partner.search([("email_normalized", "=", tools.email_normalize(datos["correo"]))], limit=1)
-        if partner:
-            if datos["telefono"] and not partner.phone:
-                partner.phone = datos["telefono"]
-            return partner
-        return Partner.with_context(mail_create_nosubscribe=True).create({
+        return partner or Partner.with_context(mail_create_nosubscribe=True).create({
             "name": datos["nombre"], "email": datos["correo"], "phone": datos["telefono"] or False,
             "comment": "Creado desde el sitio web.",
         })
 
     @api.model
+    def _gt_telefono_nota(self, partner, telefono):
+        """El teléfono del pedido; si no está en la ficha, el equipo ve los dos y decide si la corrige."""
+        ficha = [partner[c] for c in ("phone", "mobile") if c in partner._fields and partner[c]]   # «mobile» no existe en todas las versiones
+        if not telefono or _digitos(telefono) in map(_digitos, ficha):
+            return telefono
+        return f"{telefono} (distinto al de su ficha: {' / '.join(ficha)})" if ficha else f"{telefono} (su ficha no tiene teléfono)"
+
+    @api.model
     def _gt_detalle_html(self, d):
         fila = lambda k, v: Markup("<li><b>{}:</b> {}</li>").format(k, v or "-")  # noqa: E731
         return Markup("<p><b>Pedido recibido desde el sitio web</b></p><ul>{}</ul>").format(Markup("").join([
-            fila("Nombre", d["nombre"]), fila("Correo", d["correo"]), fila("Teléfono", d["telefono"]),
+            fila("Nombre", d["nombre"]), fila("Correo", d["correo"]), fila("Teléfono", d["telefono_nota"]),
             fila("Fecha", d["fecha"] and d["fecha"].isoformat()), fila("Horario", d["horario"]),
             fila("Dirección", d["direccion"]), fila("Mensaje personalizado", d["mensaje"]), fila("Notas", d["notas"]),
         ]))
@@ -221,10 +236,9 @@ class SaleOrder(models.Model):
             return
         lead = self.env["crm.lead"].with_context(mail_create_nosubscribe=True).create({
             "name": f"Cotización web {orden.name}",
-            "partner_id": orden.partner_id.id,
-            "email_from": datos["correo"],
-            "phone": datos["telefono"] or False,
-            "description": f"Pedido del sitio web: {orden.name}. Mensaje: {datos['mensaje'] or '-'}. Notas: {datos['notas'] or '-'}.",
+            "partner_id": orden.partner_id.id,   # el correo y el teléfono salen de la ficha; si se mandan aquí, Odoo la cambia
+            "description": Markup("Pedido del sitio web: {}. Teléfono: {}. Mensaje: {}. Notas: {}.").format(
+                orden.name, datos["telefono_nota"] or "-", datos["mensaje"] or "-", datos["notas"] or "-"),
         })
         if "opportunity_id" in orden._fields:
             orden.opportunity_id = lead

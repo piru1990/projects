@@ -29,7 +29,8 @@ El script es idempotente: se puede correr de nuevo (por ejemplo al rotar la cont
 - **Saliente** (`ir.mail_server`): usuario hola@, `from_filter = hola@gatheringsgt.com`.
 - **Entrante** (`fetchmail.server`): IMAP SSL; la tarea programada «Mail: Fetchmail Service» lo
   revisa cada 5 minutos. Las respuestas a hilos existentes se enlazan solas. Un correo nuevo crea
-  una iniciativa en CRM si el módulo `crm` está instalado; si no, no crea registros.
+  una iniciativa en CRM si el módulo `crm` está instalado; si no, no crea registros. Las copias
+  de lo que envía el propio Odoo no crean nada (ver `addons/gatherings_cotizacion/README.md`).
 - **Parámetros**: dominio de alias `gatheringsgt.com`, alias `hola` (las respuestas vuelven a
   hola@) y remitente por defecto hola@gatheringsgt.com.
 
