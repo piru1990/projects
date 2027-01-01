@@ -1,6 +1,6 @@
 {
     "name": "Gatherings Cotizaciones web",
-    "version": "18.0.1.4.0",
+    "version": "18.0.1.4.1",
     "summary": "Cotizaciones del sitio web en Odoo: precios oficiales, PDF y correo con la marca de Gatherings",
     "description": "Recibe pedidos del sitio gatheringsgt.com, crea la cotización con los precios oficiales (precio final, sin impuesto aparte) y la envía "
                    "por correo al cliente, o la deja en borrador para revisión cuando lleva productos a la medida o no cumple el mínimo. "
