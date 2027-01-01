@@ -4,6 +4,7 @@ main = "src/index.js"
 compatibility_date = "2026-10-13"
 workers_dev = false      # solo corre por cron: sin URL pública
 preview_urls = false
+keep_vars = true         # conserva AVISAR_A, que se escribe en el panel de Cloudflare
 
 [triggers]
 crons = ["*/5 * * * *"]
