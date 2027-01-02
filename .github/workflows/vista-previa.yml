@@ -1,0 +1,39 @@
+# Vista previa: en cada pull request que toque el sitio corre las pruebas y lo publica en https://vista-previa.gatheringsgt.pages.dev
+# (siempre la misma dirección: queda lo último que se publicó). Producción no cambia: eso lo hace desplegar-sitio.yml con el merge a main.
+# Desde ahí no se crean pedidos: el ambiente Preview de Pages no tiene las variables de Odoo ni la base de pedidos (DB), y no hay que ponérselas.
+# Siempre «pull_request», nunca «pull_request_target»: el repositorio es público y un PR de otra persona no debe recibir los secretos.
+name: Vista previa del sitio
+
+on:
+  pull_request:
+    paths:
+      - "gatheringsgt/**"
+      - "tests/site/**"
+      - "odoo/addons/gatherings_cotizacion/catalogo.py"
+      - ".github/workflows/vista-previa.yml"
+
+concurrency:
+  group: vista-previa
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  vista-previa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pruebas del sitio
+        run: node --test tests/site/*.test.mjs
+      - name: Publicar la vista previa
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy gatheringsgt --project-name=gatheringsgt --branch=vista-previa --commit-dirty=true

@@ -1,13 +1,13 @@
-/* Detalle de producto (ventana sobre el menú) y enlaces de las tarjetas. Compartido por / y /m/. */
+/* Ventana sobre el menú (detalle de producto y carrito), tarjetas y resumen del pedido. Compartido por / y /m/. */
 .pic{display:flex;flex:none;text-decoration:none}
 .pic>*{flex:1;min-width:0}
 .card h3 .tl{color:inherit;text-decoration:none}
 .card h3 .tl:hover{text-decoration:underline}
 .more{font:13px var(--sans);color:var(--navy);text-decoration:underline;width:max-content}
 .noscroll{overflow:hidden}
-.detail{position:fixed;inset:0;z-index:20;background:rgba(3,22,102,.72);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto}
+.detail{position:fixed;inset:0;z-index:60;background:rgba(3,22,102,.72);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto}
 .detail[hidden]{display:none}
-.dlg{position:relative;background:#fff;border-radius:18px;width:min(920px,100%);max-height:calc(100dvh - 32px);overflow-y:auto;display:grid;grid-template-columns:1.1fr 1fr;gap:0 24px;padding:20px;align-content:start}
+.dlg{position:relative;background:#fff;border-radius:18px;width:min(920px,100%);max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;display:grid;grid-template-columns:1.1fr 1fr;gap:0 24px;padding:20px;align-content:start}
 .dlg .x{position:absolute;top:8px;right:10px;z-index:3;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:var(--navy);font-size:26px;line-height:1;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.2)}
 .dg{position:relative;grid-row:1 / span 3;min-width:0}
 .gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:12px;background:var(--mint)}
@@ -30,11 +30,11 @@
 .btn-line2{border:1px solid var(--navy);color:var(--navy);background:#fff}
 @media(max-width:720px){
   .detail{padding:0;align-items:flex-end}
-  .dlg{grid-template-columns:1fr;border-radius:18px 18px 0 0;max-height:94dvh;padding:14px 14px 22px}
+  .dlg{grid-template-columns:1fr;border-radius:18px 18px 0 0;max-height:94vh;max-height:94dvh;padding:14px 14px 22px}
   .dg{grid-row:auto;margin-bottom:12px}
   .di h2{font-size:22px}
 }
-.toast{z-index:30}
+.toast{z-index:70}   /* sobre la ventana (60), que va sobre el aviso de estadísticas (50, analytics.js) */
 
 .ttl{display:inline-flex;align-items:baseline;justify-content:center;gap:.1em;text-transform:uppercase;letter-spacing:.04em}
 .ttl .the{display:inline-block;flex:none;width:2.05em;height:1.37em;background:currentColor;-webkit-mask:url(brand/the-azul.png) center/contain no-repeat;mask:url(brand/the-azul.png) center/contain no-repeat}
@@ -47,3 +47,67 @@
 .di .spec{margin:10px 0;color:var(--ink)}
 .di .spec b{color:var(--navy)}
 .di ul li{margin:0 0 4px}
+
+/* «Agregar» es el botón «+» mientras la cantidad es 0: render() pone la clase «cero». */
+.qty button{touch-action:manipulation}
+.qty.cero [data-d="-1"],.qty.cero [data-q]{display:none}
+.qty.cero .mas{width:auto;border:0;border-radius:999px;background:var(--wa);padding:0 18px;font:700 15px var(--sans);white-space:nowrap}
+.btn[hidden],.save[hidden]{display:none}
+
+/* Ícono del carrito en el encabezado. El margen negativo alinea el dibujo con el borde de la página; así cabe en 320 px. */
+.ico-car{position:relative;width:40px;height:40px;padding:0;margin:0 -9px 0 3px;border:0;background:none;color:var(--navy);vertical-align:middle;cursor:pointer}
+.ico-car svg{width:22px;height:22px;display:block;margin:auto}
+.ico-car span{position:absolute;top:1px;right:0;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--navy);color:#fff;font:700 11px/18px var(--sans)}
+
+/* Carrito: la misma ventana en una columna. Encabezado y pie fijos; solo se desplaza .car-b. .car-pie se esconde con hidden: no ponerle display. */
+.dlg.car{display:flex;flex-direction:column;width:min(560px,100%);padding:0;overflow:hidden;font:15px/1.4 var(--sans);--bote:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5'/%3E%3C/svg%3E")}
+.car h2,.car h3{font:16px/1.25 var(--serif);color:var(--navy);margin:0;outline:0}
+.car h2{font-size:24px}
+.car h3 a{text-decoration:none}
+.car h3 .ttl{flex-wrap:wrap;justify-content:flex-start}   /* con la letra del teléfono agrandada, el nombre no llega al precio */
+.car-h{display:flex;align-items:baseline;gap:12px;padding:16px 56px 12px 16px;border-bottom:1px solid var(--line)}
+.car-b{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 16px 16px}
+.car-b>h3{font:700 15px var(--sans);margin-top:20px}
+.car-b>p{margin:14px 0 0}
+.car-r{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:2px 12px;align-items:start;padding:14px 0;border-bottom:1px solid var(--line)}
+.car-r>b,.car-t{color:var(--navy)}
+.car-f{grid-row:1/4;width:72px;height:54px;border-radius:8px;overflow:hidden;background:var(--mint)}
+.car-f img{width:100%;height:100%;object-fit:cover;display:block}
+.car-p{grid-column:2;font-size:13px;color:var(--mut)}
+.car .qty{grid-column:2/-1;margin:6px 0;padding:0}
+.car .qty input{width:64px;padding:6px 4px;text-align:center}
+.car-r>input,.car-a{grid-column:1/-1}
+.car-r>input::placeholder{color:var(--mut);opacity:1}   /* es la única etiqueta a la vista; el gris de Safari casi no se lee */
+.car-p+.car-a,.car-r>.car-l{grid-column:2/-1;justify-self:start}
+.car-r>.btn{grid-area:1/3/4;align-self:center;margin:0;padding:9px 16px}
+.car-a{display:flex;flex-wrap:wrap;gap:0 18px}
+.car-l{border:0;background:none;padding:9px 0;font:14px var(--sans);color:var(--navy);text-decoration:underline;cursor:pointer}
+.car .ult [data-d="-1"]{font-size:0}
+.car .ult [data-d="-1"]::before{content:"";display:block;width:17px;height:17px;margin:auto;background:currentColor;-webkit-mask:var(--bote) center/contain no-repeat;mask:var(--bote) center/contain no-repeat}
+@media(forced-colors:active){.car .ult [data-d="-1"]::before{background:ButtonText}}
+.car-pie{padding:12px 16px 16px;border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(0,0,0,.08)}
+.car-pie .btn{width:100%}
+.car-t{display:flex;justify-content:space-between;gap:12px;font-size:18px;font-weight:700}
+.noscroll .toast{bottom:150px}
+@media(min-width:721px){   /* en computadora, panel a la derecha */
+  .detail.lado{padding:0;justify-content:flex-end;align-items:stretch}
+  .lado .dlg.car{width:440px;height:100vh;height:100dvh;max-height:none;border-radius:0}
+}
+/* Teléfono acostado: se desplaza todo, también el pie. En uno vertical con el teclado abierto no: cambiar lo que se desplaza regresaría la lista al inicio.
+   .car-b deja de desplazarse: con su overscroll-behavior, Chrome no movería nada al deslizar sobre la lista y no se llegaría a «Continuar». */
+@media(max-height:480px) and (min-width:500px),(max-height:260px){.dlg.car{display:block;overflow-y:auto}.car-b{overflow:visible}}
+
+/* Casilla «Es un regalo» (carrito y formulario). En el formulario, .rg se ve con la casilla marcada y .nrg sin ella. */
+.ck{display:flex;align-items:flex-start;gap:10px;font-size:15px}
+.ck input{flex:none;width:22px;height:22px;padding:0;margin:0;accent-color:var(--navy)}
+.ck small{display:block;font:13px var(--sans);color:var(--mut)}
+.car .ck{padding:14px 0}
+form:not(.regalo) .rg,.regalo .nrg{display:none}
+
+/* Resumen del pedido y barra inferior. */
+#pedido #sum{font-size:15px;overflow-wrap:anywhere}   /* un enlace largo en una nota ensancharía toda la página */
+#pedido .save button{font-size:15px;padding:10px 0}
+.qmsg{overflow-wrap:anywhere}
+#qmsg:empty{position:absolute}   /* sin mensaje no deja hueco sobre los botones; con display:none el lector de pantalla no lo anunciaría */
+.qmsg .car-l{font-weight:600;padding:4px 0}
+.cart .btn{flex:none}

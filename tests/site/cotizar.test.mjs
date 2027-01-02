@@ -11,7 +11,8 @@ const ENV = {
   CF_ACCESS_CLIENT_ID: "id.access", CF_ACCESS_CLIENT_SECRET: "secret",
   ASSETS: { fetch: async () => new Response("<html></html>", { headers: { "content-type": "text/html" } }) }
 };
-const PEDIDO = { nombre: "Ana Pérez", correo: "ana@example.com", telefono: "55551234", fecha: "2030-01-01", horario: "Durante la tarde",
+const FECHA = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+const PEDIDO = { nombre: "Ana Pérez", correo: "ana@example.com", telefono: "55551234", fecha: FECHA, horario: "Durante la tarde",
   dir: "Zona 10", mensaje: "", notas: "", items: [{ id: "single", qty: 2, price: 1 }] };
 
 function post(body, { origin = "https://gatheringsgt.com", env = ENV } = {}) {

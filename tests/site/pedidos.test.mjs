@@ -9,7 +9,8 @@ const worker = (await import("data:text/javascript;base64," + Buffer.from(src).t
 console.error = () => {};   // los errores simulados no ensucian la salida
 
 const MIN = 60e3, HORA = 60 * MIN;
-const PEDIDO = { nombre: "Ana Pérez", correo: "ana@example.com", telefono: "5555-1234", fecha: "2030-01-01", horario: "Durante la tarde",
+const FECHA = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+const PEDIDO = { nombre: "Ana Pérez", correo: "ana@example.com", telefono: "5555-1234", fecha: FECHA, horario: "Durante la tarde",
   dir: "Zona 10", mensaje: "Feliz cumpleaños", notas: "", items: [{ id: "cozy", qty: 2 }] };
 const nuevoEnv = extra => ({ ODOO_URL: "https://erp.example", ODOO_DB: "gatherings", ODOO_USER: "web", ODOO_API_KEY: "key",
   CF_ACCESS_CLIENT_ID: "id", CF_ACCESS_CLIENT_SECRET: "s", TAREA_SECRET: "tarea", DB: d1Local(), ...extra });
